@@ -68,6 +68,43 @@ def read_plink_cnv(path, del_values=(0, 1), dup_values=(3, 4), int_ids: bool = T
     return calls
 
 
+PLT_DEL = ("DEL", "DELETION", "LOSS")
+PLT_DUP = ("DUP", "DUPLICATION", "GAIN")
+
+
+def read_plt(paths, chroms=None, del_values=PLT_DEL, dup_values=PLT_DUP, int_ids: bool = True) -> pd.DataFrame:
+    """Merged iPattern/PennCNV calls from the array pipeline (*.formatted_Merge_IP_UP.plt; tab-separated,
+    ~1000 samples per file) -> standard calls, using the consensus coordinates and type
+    (consStart, consEnd, consCallType) and sampleId as person_id.
+
+    `paths` is one file or a list of files. `chroms` keeps only those chromosomes (saves memory when
+    only a region is needed). Raises if a consensus field is blank or consCallType has a value that
+    isn't in del_values / dup_values (compared case-insensitively), rather than dropping those rows.
+    """
+    if isinstance(paths, (str, bytes)) or not hasattr(paths, "__iter__"):
+        paths = [paths]
+    keep = None if chroms is None else set(_chrom(pd.Series(list(chroms))))
+    cols = ["sampleId", "chrom", "consStart", "consEnd", "consCallType"]
+    known = {str(v).upper() for v in (*del_values, *dup_values)}
+    pieces = []
+    for path in paths:
+        raw = pd.read_csv(path, sep="\t", usecols=cols, dtype={"chrom": str, "consCallType": str})
+        if keep is not None:
+            raw = raw[_chrom(raw["chrom"]).isin(keep)]
+        blank = raw.isna().any(axis=1)
+        if blank.any():
+            raise ValueError(f"{path}: {int(blank.sum())} calls have a blank consensus field")
+        unknown = set(raw["consCallType"].str.strip().str.upper()) - known
+        if unknown:
+            raise ValueError(f"{path}: unrecognized consCallType values {sorted(unknown)}")
+        pieces.append(standardize(raw, person_id="sampleId", chrom="chrom", start="consStart", end="consEnd",
+                                  type="consCallType", del_values=del_values, dup_values=dup_values))
+    calls = pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame(columns=COLUMNS)
+    if int_ids:
+        calls["person_id"] = calls["person_id"].astype("int64")
+    return calls
+
+
 def sizes(calls: pd.DataFrame) -> pd.Series:
     """Length of each CNV in bp."""
     return calls["end"] - calls["start"]

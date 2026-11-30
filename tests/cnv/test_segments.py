@@ -99,3 +99,31 @@ def test_covering():
     hits = segments.covering(c, "chr15", 78_590_583)
     assert hits["person_id"].tolist() == [1, 2]  # 3 ends 1 bp before; 4 is on another chromosome
     assert segments.covering(c, 15, 78_590_583)["person_id"].tolist() == [1, 2]
+
+
+PLT_HEADER = "chrom\tlocusStart\tlocusEnd\tlocusSize\tlocusType\talgorithm\tconsStart\tconsEnd\tconsCallType\tsampleId\n"
+
+
+def test_read_plt(tmp_path):
+    a, b = tmp_path / "a.plt", tmp_path / "b.plt"
+    a.write_text(PLT_HEADER
+                 + "chr15\t78000000\t79000000\t1000000\tDEL\tIP,UP\t78100000\t78900000\tDEL\t1001\n"
+                 + "chr1\t100\t5000\t4900\tDUP\tUP\t200\t4000\tDUP\t1002\n")
+    b.write_text(PLT_HEADER + "15\t70000000\t71000000\t1000000\tDUP\tIP\t70100000\t70900000\tduplication\t1003\n")
+    c = segments.read_plt([a, b])
+    assert list(c.columns) == segments.COLUMNS
+    assert c["person_id"].tolist() == [1001, 1002, 1003] and c["person_id"].dtype == "int64"
+    assert c.loc[0, ["start", "end"]].tolist() == [78100000, 78900000]  # consensus coordinates
+    assert c["type"].tolist() == ["DEL", "DUP", "DUP"] and c["chrom"].tolist() == ["15", "1", "15"]
+    only15 = segments.read_plt([a, b], chroms=[15])
+    assert only15["person_id"].tolist() == [1001, 1003]
+
+
+def test_read_plt_rejects_unknown_types_and_blanks(tmp_path):
+    p = tmp_path / "x.plt"
+    p.write_text(PLT_HEADER + "chr1\t100\t5000\t4900\tCNV\tUP\t200\t4000\tCNV\t1002\n")
+    with pytest.raises(ValueError, match="unrecognized consCallType"):
+        segments.read_plt(p)
+    p.write_text(PLT_HEADER + "chr1\t100\t5000\t4900\tDEL\tUP\t\t4000\tDEL\t1002\n")
+    with pytest.raises(ValueError, match="blank consensus"):
+        segments.read_plt(p)
