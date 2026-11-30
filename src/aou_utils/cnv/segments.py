@@ -88,6 +88,14 @@ def filter_calls(calls: pd.DataFrame, min_size: int = 0, max_size: int = None, m
     return calls[keep].reset_index(drop=True)
 
 
+def covering(calls: pd.DataFrame, chrom, pos: int) -> pd.DataFrame:
+    """CNVs that cover position `pos` on `chrom` (start <= pos <= end, PLINK-style 1-based inclusive
+    coordinates), e.g. the CNVs spanning a SNP. Use the calls' genome build (hg38 for the AoU arrays)."""
+    c = _chrom(pd.Series([chrom])).iloc[0]
+    hit = calls["chrom"].eq(c) & calls["start"].le(pos) & calls["end"].ge(pos)
+    return calls[hit].reset_index(drop=True)
+
+
 def merge_overlaps(calls: pd.DataFrame) -> pd.DataFrame:
     """Merge overlapping CNVs of the same type in the same person into one CNV.
 

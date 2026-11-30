@@ -91,3 +91,11 @@ def test_burden_rejects_mismatched_ids():
     c = calls([["1000001", "1", 0, 1_000_000, "DEL"]])  # string IDs vs integer people
     with pytest.raises(ValueError, match="IDs match"):
         segments.burden(c, people=[1000001, 1000002])
+
+
+def test_covering():
+    c = calls([[1, "15", 78_500_000, 78_700_000, "DEL"], [2, "15", 78_590_583, 78_600_000, "DUP"],
+               [3, "15", 78_000_000, 78_590_582, "DEL"], [4, "14", 78_500_000, 78_700_000, "DEL"]])
+    hits = segments.covering(c, "chr15", 78_590_583)
+    assert hits["person_id"].tolist() == [1, 2]  # 3 ends 1 bp before; 4 is on another chromosome
+    assert segments.covering(c, 15, 78_590_583)["person_id"].tolist() == [1, 2]
