@@ -117,6 +117,16 @@ def test_read_plt(tmp_path):
     assert c["type"].tolist() == ["DEL", "DUP", "DUP"] and c["chrom"].tolist() == ["15", "1", "15"]
     only15 = segments.read_plt([a, b], chroms=[15])
     assert only15["person_id"].tolist() == [1001, 1003]
+    assert c.attrs["dropped"] == 0
+
+
+def test_read_plt_drops_deldup(tmp_path):
+    p = tmp_path / "d.plt"
+    p.write_text(PLT_HEADER
+                 + "chr1	100	5000	4900	DELDUP	IP,UP	200	4000	DELDUP	1001\n"
+                 + "chr1	100	5000	4900	DEL	IP,UP	200	4000	DEL	1002\n")
+    c = segments.read_plt(p)
+    assert c["person_id"].tolist() == [1002] and c.attrs["dropped"] == 1
 
 
 def test_read_plt_rejects_unknown_types_and_blanks(tmp_path):

@@ -70,27 +70,35 @@ def read_plink_cnv(path, del_values=(0, 1), dup_values=(3, 4), int_ids: bool = T
 
 PLT_DEL = ("DEL", "DELETION", "LOSS")
 PLT_DUP = ("DUP", "DUPLICATION", "GAIN")
+PLT_DROP = ("DELDUP",)  # iPattern and PennCNV disagree on the direction
 
 
-def read_plt(paths, chroms=None, del_values=PLT_DEL, dup_values=PLT_DUP, int_ids: bool = True) -> pd.DataFrame:
+def read_plt(paths, chroms=None, del_values=PLT_DEL, dup_values=PLT_DUP, drop_values=PLT_DROP,
+             int_ids: bool = True) -> pd.DataFrame:
     """Merged iPattern/PennCNV calls from the array pipeline (*.formatted_Merge_IP_UP.plt; tab-separated,
     ~1000 samples per file) -> standard calls, using the consensus coordinates and type
     (consStart, consEnd, consCallType) and sampleId as person_id.
 
     `paths` is one file or a list of files. `chroms` keeps only those chromosomes (saves memory when
-    only a region is needed). Raises if a consensus field is blank or consCallType has a value that
-    isn't in del_values / dup_values (compared case-insensitively), rather than dropping those rows.
+    only a region is needed). Calls whose consCallType is in `drop_values` (DELDUP: the callers
+    disagree on the direction) are dropped; the number dropped is in `calls.attrs["dropped"]`.
+    Raises if a consensus field is blank or consCallType has any other value that isn't in
+    del_values / dup_values (compared case-insensitively), rather than dropping those rows.
     """
     if isinstance(paths, (str, bytes)) or not hasattr(paths, "__iter__"):
         paths = [paths]
     keep = None if chroms is None else set(_chrom(pd.Series(list(chroms))))
     cols = ["sampleId", "chrom", "consStart", "consEnd", "consCallType"]
     known = {str(v).upper() for v in (*del_values, *dup_values)}
-    pieces = []
+    drop = {str(v).upper() for v in drop_values}
+    pieces, dropped = [], 0
     for path in paths:
         raw = pd.read_csv(path, sep="\t", usecols=cols, dtype={"chrom": str, "consCallType": str})
         if keep is not None:
             raw = raw[_chrom(raw["chrom"]).isin(keep)]
+        is_drop = raw["consCallType"].str.strip().str.upper().isin(drop)
+        dropped += int(is_drop.sum())
+        raw = raw[~is_drop]
         blank = raw.isna().any(axis=1)
         if blank.any():
             raise ValueError(f"{path}: {int(blank.sum())} calls have a blank consensus field")
@@ -102,6 +110,7 @@ def read_plt(paths, chroms=None, del_values=PLT_DEL, dup_values=PLT_DUP, int_ids
     calls = pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame(columns=COLUMNS)
     if int_ids:
         calls["person_id"] = calls["person_id"].astype("int64")
+    calls.attrs["dropped"] = dropped
     return calls
 
 
